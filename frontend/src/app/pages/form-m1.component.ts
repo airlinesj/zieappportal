@@ -1,0 +1,1668 @@
+import { Component, OnInit, ViewChild } from '@angular/core';
+import { CommonModule } from '@angular/common';
+import { FormsModule, ReactiveFormsModule, FormBuilder, FormGroup, Validators, FormArray, AbstractControl, ValidationErrors } from '@angular/forms';
+import { Router } from '@angular/router';
+import { ApplicationService } from '../services/application.service';
+import { AuthService } from '../services/auth.service';
+import { MatStepperModule } from '@angular/material/stepper';
+import { MatFormFieldModule } from '@angular/material/form-field';
+import { MatInputModule } from '@angular/material/input';
+import { MatButtonModule } from '@angular/material/button';
+import { MatSelectModule } from '@angular/material/select';
+import { MatDialog, MatDialogModule } from '@angular/material/dialog';
+import { MatDatepickerModule } from '@angular/material/datepicker';
+import { MatNativeDateModule } from '@angular/material/core';
+import { jsPDF } from 'jspdf';
+import html2canvas from 'html2canvas';
+
+// Custom Validators
+class CustomValidators {
+  static phoneNumber(control: AbstractControl): ValidationErrors | null {
+    if (!control.value) {
+      return null; // allow empty value to be validated by required validator
+    }
+    const phoneValue = String(control.value).replace(/\D/g, ''); // Remove all non-digits
+    if (phoneValue.length !== 10) {
+      return { invalidPhone: true };
+    }
+    return null;
+  }
+
+  static nationalId(control: AbstractControl): ValidationErrors | null {
+    if (!control.value) {
+      return null;
+    }
+    // Pattern: "63-2345678 D 48" (digits-digits space letter space digits)
+    const pattern = /^\d{2}-\d{7}\s[A-Z]\s\d{2}$/;
+    if (!pattern.test(String(control.value).toUpperCase())) {
+      return { invalidNationalId: true };
+    }
+    return null;
+  }
+}
+
+@Component({
+  selector: 'app-form-m1',
+  standalone: true,
+  imports: [
+    CommonModule,
+    FormsModule,
+    ReactiveFormsModule,
+    MatStepperModule,
+    MatFormFieldModule,
+    MatInputModule,
+    MatButtonModule,
+    MatSelectModule,
+    MatDialogModule,
+    MatDatepickerModule,
+    MatNativeDateModule,
+  ],
+  template: `
+    <div class="form-container">
+      <h1>Form M1 - ZIE Membership Application</h1>
+
+      <mat-stepper #stepper>
+        <!-- Step 1: Personal Particulars -->
+        <mat-step [stepControl]="personalParticularsForm" label="Personal Particulars">
+          <form [formGroup]="personalParticularsForm">
+            <div class="step-content">
+              <div class="form-group">
+                <label>First Name</label>
+                <input
+                  type="text"
+                  formControlName="firstName"
+                  placeholder="Enter first name"
+                  class="form-input"
+                />
+              </div>
+
+              <div class="form-group">
+                <label>Last Name</label>
+                <input
+                  type="text"
+                  formControlName="lastName"
+                  placeholder="Enter last name"
+                  class="form-input"
+                />
+              </div>
+
+              <div class="form-group">
+                <label>Email Address</label>
+                <input
+                  type="email"
+                  formControlName="email"
+                  placeholder="Enter email"
+                  class="form-input"
+                />
+              </div>
+
+              <div class="form-group">
+                <label>Phone Number</label>
+                <input
+                  type="tel"
+                  formControlName="phone"
+                  placeholder="Enter 10-digit phone number"
+                  class="form-input"
+                />
+                <div class="error-message" *ngIf="personalParticularsForm.get('phone')?.errors && (personalParticularsForm.get('phone')?.touched || personalParticularsForm.get('phone')?.dirty)">
+                  <span *ngIf="personalParticularsForm.get('phone')?.errors?.['required']">Phone number is required</span>
+                  <span *ngIf="personalParticularsForm.get('phone')?.errors?.['invalidPhone']">Phone number must be exactly 10 digits</span>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label>National ID Number</label>
+                <input
+                  type="text"
+                  formControlName="nationalId"
+                  placeholder="Format: 63-2345678 D 48"
+                  class="form-input"
+                />
+                <div class="error-message" *ngIf="personalParticularsForm.get('nationalId')?.errors && (personalParticularsForm.get('nationalId')?.touched || personalParticularsForm.get('nationalId')?.dirty)">
+                  <span *ngIf="personalParticularsForm.get('nationalId')?.errors?.['required']">National ID is required</span>
+                  <span *ngIf="personalParticularsForm.get('nationalId')?.errors?.['invalidNationalId']">National ID must be in format: 63-2345678 D 48</span>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label>Date of Birth</label>
+                <input
+                  type="date"
+                  formControlName="dateOfBirth"
+                  class="form-input"
+                />
+              </div>
+
+              <div class="form-group">
+                <label>Nationality</label>
+                <input
+                  type="text"
+                  formControlName="nationality"
+                  placeholder="Enter nationality"
+                  class="form-input"
+                />
+              </div>
+
+              <div class="form-group">
+                <label>Professional Registration Number (if any)</label>
+                <input
+                  type="text"
+                  formControlName="professionalNumber"
+                  placeholder="Enter professional number"
+                  class="form-input"
+                />
+              </div>
+            </div>
+            <div class="step-buttons">
+              <button matStepperNext type="button" class="btn-primary" [disabled]="!personalParticularsForm.valid">
+                Next
+              </button>
+            </div>
+          </form>
+        </mat-step>
+
+        <!-- Step 2: Education -->
+        <mat-step [stepControl]="educationForm" label="Education">
+          <form [formGroup]="educationForm">
+            <div class="step-content">
+              <div formArrayName="education">
+                <div *ngFor="let edu of educationArray.controls; let i = index" class="education-item">
+                  <h4>Qualification {{ i + 1 }}</h4>
+                  <div [formGroupName]="i">
+                    <div class="form-group">
+                      <label>Institution</label>
+                      <input
+                        type="text"
+                        formControlName="institution"
+                        placeholder="University/Institution name"
+                        class="form-input"
+                      />
+                    </div>
+
+                    <div class="form-group">
+                      <label>Qualification</label>
+                      <input
+                        type="text"
+                        formControlName="qualification"
+                        placeholder="e.g., Bachelor of Engineering"
+                        class="form-input"
+                      />
+                    </div>
+
+                    <div class="form-group">
+                      <label>Year Obtained</label>
+                      <input type="number" formControlName="year" placeholder="YYYY" class="form-input" />
+                    </div>
+
+                    <div class="form-group">
+                      <label>Major/Specialization</label>
+                      <input
+                        type="text"
+                        formControlName="major"
+                        placeholder="e.g., Civil Engineering"
+                        class="form-input"
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      (click)="removeEducation(i)"
+                      class="btn-secondary"
+                      *ngIf="educationArray.length > 1"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <button type="button" (click)="addEducation()" class="btn-secondary">
+                + Add Another Qualification
+              </button>
+            </div>
+
+            <div class="step-buttons">
+              <button matStepperPrevious type="button" class="btn-secondary">Back</button>
+              <button matStepperNext type="button" class="btn-primary">Next</button>
+            </div>
+          </form>
+        </mat-step>
+
+        <!-- Step 3: Experience -->
+        <mat-step [stepControl]="experienceForm" label="Engineering Experience">
+          <form [formGroup]="experienceForm">
+            <div class="step-content">
+              <div formArrayName="experience">
+                <div *ngFor="let exp of experienceArray.controls; let i = index" class="experience-item">
+                  <h4>Position {{ i + 1 }}</h4>
+                  <div [formGroupName]="i">
+                    <div class="form-group">
+                      <label>Company/Organization</label>
+                      <input
+                        type="text"
+                        formControlName="company"
+                        placeholder="Company name"
+                        class="form-input"
+                      />
+                    </div>
+
+                    <div class="form-group">
+                      <label>Job Title/Position</label>
+                      <input
+                        type="text"
+                        formControlName="position"
+                        placeholder="Your position"
+                        class="form-input"
+                      />
+                    </div>
+
+                    <div class="form-group">
+                      <label>Start Year</label>
+                      <input type="number" formControlName="startYear" placeholder="YYYY" class="form-input" />
+                    </div>
+
+                    <div class="form-group">
+                      <label>End Year</label>
+                      <input type="number" formControlName="endYear" placeholder="YYYY or 'Present'" class="form-input" />
+                    </div>
+
+                    <div class="form-group">
+                      <label>Description of Duties</label>
+                      <textarea formControlName="description" placeholder="Describe your responsibilities" class="form-input"></textarea>
+                    </div>
+
+                    <button
+                      type="button"
+                      (click)="removeExperience(i)"
+                      class="btn-secondary"
+                      *ngIf="experienceArray.length > 1"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <button type="button" (click)="addExperience()" class="btn-secondary">
+                + Add Another Position
+              </button>
+            </div>
+
+            <div class="step-buttons">
+              <button matStepperPrevious type="button" class="btn-secondary">Back</button>
+              <button matStepperNext type="button" class="btn-primary">Next</button>
+            </div>
+          </form>
+        </mat-step>
+
+        <!-- Step 4: Membership Grade & Division -->
+        <mat-step [stepControl]="gradeForm" label="Membership Grade & Division" (click)="calculateAutoGrade()">
+          <form [formGroup]="gradeForm">
+            <div class="step-content">
+              <!-- Auto-suggested grade notification -->
+              <div class="grade-suggestion" *ngIf="suggestedGrade && suggestedGrade !== gradeForm.get('chosenGrade')?.value">
+                <p class="suggestion-text">
+                  <strong>System Suggestion:</strong> Based on your education and experience, 
+                  we recommend <span class="suggested-grade">{{ suggestedGrade }}</span> grade.
+                  You can choose a different grade if you believe it better fits your qualifications.
+                </p>
+              </div>
+
+              <div class="form-group">
+                <label>Membership Grade</label>
+                <select formControlName="chosenGrade" (change)="onGradeChange()" class="form-input">
+                  <option value="">Select a Grade</option>
+                  <option value="Student">Student Member</option>
+                  <option value="Graduate">Graduate Member</option>
+                  <option value="Technician">Technician</option>
+                  <option value="Technologist">Technologist</option>
+                  <option value="Member">Full Member</option>
+                  <option value="Fellow">Fellow</option>
+                </select>
+              </div>
+
+              <div class="grade-info" *ngIf="gradeForm.get('chosenGrade')?.value">
+                <p>
+                  <strong>Requirements for {{ gradeForm.get('chosenGrade')?.value }}:</strong>
+                </p>
+                <ul *ngIf="selectedGradeRequirements">
+                  <li *ngIf="selectedGradeRequirements.requiresDiploma">Diploma or higher qualification required</li>
+                  <li *ngIf="selectedGradeRequirements.requiresTechnicalReport">Technical Project Report required</li>
+                  <li>Minimum {{ selectedGradeRequirements.minYearsExperience }} years experience</li>
+                  <li>Application Fee: {{ selectedGradeRequirements.baseFee }} USD (≈ {{ calculateZWLAmount(selectedGradeRequirements.baseFee) }} ZWL)</li>
+                </ul>
+              </div>
+
+              <div class="form-group">
+                <label>Specialist Division</label>
+                <select formControlName="chosenSpecialistDivision" class="form-input">
+                  <option value="">Select Division</option>
+                  <option value="Civil">Civil Engineering</option>
+                  <option value="Mechanical">Mechanical Engineering</option>
+                  <option value="Electrical">Electrical Engineering</option>
+                  <option value="Chemical">Chemical Engineering</option>
+                  <option value="Mining">Mining Engineering</option>
+                  <option value="Water">Water Resources Engineering</option>
+                </select>
+              </div>
+
+              <!-- File uploads based on grade -->
+              <div class="uploads-section" *ngIf="gradeForm.get('chosenGrade')?.value">
+                <h4>Required Documents</h4>
+
+                <div class="upload-group">
+                  <label>National ID Copy (PDF)</label>
+                  <div class="upload-zone" (click)="triggerFileInput('nationalIdCopy')" (dragover)="onDragOver($event)" (drop)="onDrop($event, 'nationalIdCopy')">
+                    <input 
+                      id="nationalIdCopyInput"
+                      type="file" 
+                      accept=".pdf" 
+                      (change)="onFileSelected($event, 'nationalIdCopy')" 
+                    />
+                    <p>Drag and drop or click to upload</p>
+                  </div>
+                  <div *ngIf="uploadedFileNames.nationalIdCopy" class="file-confirmation">
+                    <p class="success-text">✓ File selected: {{ uploadedFileNames.nationalIdCopy }}</p>
+                  </div>
+                </div>
+
+                <div class="upload-group">
+                  <label>Certified Certificates (PDF)</label>
+                  <div class="upload-zone" (click)="triggerFileInput('certificates')" (dragover)="onDragOver($event)" (drop)="onDrop($event, 'certificates')">
+                    <input 
+                      id="certificatesInput"
+                      type="file" 
+                      accept=".pdf" 
+                      multiple 
+                      (change)="onFileSelected($event, 'certificates')" 
+                    />
+                    <p>Drag and drop or click to upload</p>
+                  </div>
+                  <div *ngIf="uploadedFileNames.certificates && uploadedFileNames.certificates.length > 0" class="file-confirmation">
+                    <p class="success-text">✓ {{ uploadedFileNames.certificates.length }} file(s) selected:</p>
+                    <ul class="file-list">
+                      <li *ngFor="let fileName of uploadedFileNames.certificates">{{ fileName }}</li>
+                    </ul>
+                  </div>
+                </div>
+
+                <div class="upload-group" *ngIf="selectedGradeRequirements?.requiresTechnicalReport">
+                  <label>Technical Project Report (PDF)</label>
+                  <div class="upload-zone" (click)="triggerFileInput('technicalReport')" (dragover)="onDragOver($event)" (drop)="onDrop($event, 'technicalReport')">
+                    <input 
+                      id="technicalReportInput"
+                      type="file" 
+                      accept=".pdf" 
+                      (change)="onFileSelected($event, 'technicalReport')" 
+                    />
+                    <p>Drag and drop or click to upload</p>
+                  </div>
+                  <div *ngIf="uploadedFileNames.technicalReport" class="file-confirmation">
+                    <p class="success-text">✓ File selected: {{ uploadedFileNames.technicalReport }}</p>
+                  </div>
+                </div>
+              </div>
+
+              <div class="terms-confirmation">
+                <label>
+                  <input type="checkbox" formControlName="agreeTerms" />
+                  <span>I certify that the information provided is accurate and complete</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="step-buttons">
+              <button matStepperPrevious type="button" class="btn-secondary">Back</button>
+              <button matStepperNext type="button" class="btn-primary" [disabled]="!gradeForm.valid">Next</button>
+            </div>
+          </form>
+        </mat-step>
+
+        <!-- Step 5: Sponsors -->
+        <mat-step [stepControl]="sponsorsForm" label="Sponsors">
+          <form [formGroup]="sponsorsForm">
+            <div class="step-content">
+              <p class="info-text">
+                Please list three professional sponsors who can provide appraisals for your application.
+                These should be qualified professionals in your field with knowledge of your work.
+              </p>
+
+              <div formArrayName="sponsors">
+                <div *ngFor="let sponsor of sponsorsArray.controls; let i = index" class="sponsor-item">
+                  <h4>Sponsor {{ i + 1 }}</h4>
+                  <div [formGroupName]="i">
+                    <div class="form-group">
+                      <label>Sponsor Name</label>
+                      <input
+                        type="text"
+                        formControlName="name"
+                        placeholder="Full name"
+                        class="form-input"
+                      />
+                    </div>
+
+                    <div class="form-group">
+                      <label>Sponsor Email</label>
+                      <input
+                        type="email"
+                        formControlName="email"
+                        placeholder="Email address"
+                        class="form-input"
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      (click)="removeSponsor(i)"
+                      class="btn-secondary"
+                      *ngIf="sponsorsArray.length > 1"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <button type="button" (click)="addSponsor()" class="btn-secondary" *ngIf="sponsorsArray.length < 3">
+                + Add Sponsor
+              </button>
+            </div>
+
+            <div class="step-buttons">
+              <button matStepperPrevious type="button" class="btn-secondary">Back</button>
+              <button
+                matStepperNext
+                type="button"
+                class="btn-primary"
+                [disabled]="!sponsorsForm.valid || sponsorsArray.length < 3"
+              >
+                Review & Submit
+              </button>
+            </div>
+          </form>
+        </mat-step>
+
+        <!-- Step 6: Review & Submit -->
+        <mat-step label="Review & Submit">
+          <div class="review-content">
+            <h3>Application Summary</h3>
+
+            <div class="review-section">
+              <h4>Personal Particulars</h4>
+              <p><strong>Name:</strong> {{ personalParticularsForm.get('firstName')?.value }} {{ personalParticularsForm.get('lastName')?.value }}</p>
+              <p><strong>Email:</strong> {{ personalParticularsForm.get('email')?.value }}</p>
+              <p><strong>Phone:</strong> {{ personalParticularsForm.get('phone')?.value }}</p>
+            </div>
+
+            <div class="review-section">
+              <h4>Membership Grade</h4>
+              <p><strong>Grade:</strong> {{ gradeForm.get('chosenGrade')?.value }}</p>
+              <p><strong>Specialist Division:</strong> {{ gradeForm.get('chosenSpecialistDivision')?.value }}</p>
+              <p><strong>Application Fee:</strong> {{ getBaseFeeForGrade(gradeForm.get('chosenGrade')?.value) }} USD (≈ {{ estimatedFee }} ZWL)</p>
+            </div>
+
+            <div class="review-section">
+              <h4>Sponsors</h4>
+              <ul>
+                <li *ngFor="let sponsor of sponsorsArray.controls">
+                  {{ sponsor.get('name')?.value }} ({{ sponsor.get('email')?.value }})
+                </li>
+              </ul>
+            </div>
+
+            <div class="step-buttons">
+              <button matStepperPrevious type="button" class="btn-secondary">Back</button>
+              <button (click)="downloadFormAsPDF()" type="button" class="btn-secondary" title="Download a copy of your form with entered data">
+                📥 Download Form (PDF)
+              </button>
+              <button (click)="submitApplication()" type="button" class="btn-primary" [disabled]="isSubmitting || !gradeForm.get('agreeTerms')?.value">
+                {{ isSubmitting ? 'Submitting...' : 'Submit Application' }}
+              </button>
+            </div>
+
+            <div class="success-message" *ngIf="successMessage">{{ successMessage }}</div>
+            <div class="error-message" *ngIf="errorMessage">{{ errorMessage }}</div>
+          </div>
+        </mat-step>
+      </mat-stepper>
+    </div>
+  `,
+  styles: [`
+    .form-container {
+      max-width: 100%;
+      width: 100%;
+      margin: 20px 0 40px 0;
+      padding: 30px;
+    }
+
+    h1 {
+      color: #004A59;
+      text-align: center;
+      margin-bottom: 30px;
+      font-weight: 700;
+      font-size: 28px;
+    }
+
+    .step-content {
+      padding: 20px 0;
+    }
+
+    .form-group {
+      margin-bottom: 15px;
+    }
+
+    label {
+      display: block;
+      margin-bottom: 5px;
+      font-weight: 600;
+      color: #004A59;
+    }
+
+    .form-input {
+      width: 100%;
+      padding: 10px;
+      border: 2.5px solid #004A59 !important;
+      border-radius: 4px;
+      font-size: 14px;
+
+      &:focus {
+        outline: none;
+        border-color: #B99532 !important;
+      }
+    }
+
+    textarea.form-input {
+      min-height: 100px;
+      resize: vertical;
+    }
+
+    .education-item, .experience-item, .sponsor-item {
+      border: 2.5px solid #004A59;
+      padding: 15px;
+      margin-bottom: 15px;
+      border-radius: 4px;
+
+      h4 {
+        color: #004A59;
+        margin-top: 0;
+      }
+    }
+
+    .upload-zone {
+      border: 2.5px dashed #004A59;
+      border-radius: 8px;
+      padding: 20px;
+      text-align: center;
+      cursor: pointer;
+      background-color: #f5f5f5;
+
+      input[type="file"] {
+        display: none;
+      }
+
+      p {
+        margin: 0;
+        color: #666;
+      }
+    }
+
+    .file-confirmation {
+      margin-top: 12px;
+      padding: 12px;
+      background-color: #e8f5e9;
+      border-left: 4px solid #4caf50;
+      border-radius: 4px;
+
+      .success-text {
+        color: #2e7d32;
+        font-weight: 600;
+        margin: 0 0 8px 0;
+        font-size: 14px;
+      }
+
+      .file-list {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+
+        li {
+          color: #1b5e20;
+          padding: 4px 0 4px 20px;
+          position: relative;
+          font-size: 13px;
+
+          &:before {
+            content: "✓";
+            position: absolute;
+            left: 0;
+            font-weight: bold;
+          }
+        }
+      }
+    }
+
+    .grade-info {
+      border: 2.5px solid #B99532;
+      padding: 15px;
+      margin-bottom: 20px;
+      border-radius: 4px;
+      background-color: #fafaf5;
+
+      p {
+        margin: 0 0 10px 0;
+        color: #004A59;
+        font-weight: 600;
+      }
+
+      ul {
+        margin: 0;
+        padding-left: 20px;
+
+        li {
+          margin-bottom: 5px;
+        }
+      }
+    }
+
+    .grade-suggestion {
+      border: 2.5px solid #004A59;
+      padding: 15px;
+      margin-bottom: 20px;
+      border-radius: 4px;
+      background-color: #f0f7ff;
+
+      .suggestion-text {
+        margin: 0;
+        color: #004A59;
+        font-size: 14px;
+        line-height: 1.5;
+
+        .suggested-grade {
+          font-weight: 700;
+          color: #004A59;
+          font-size: 16px;
+        }
+      }
+    }
+
+    .review-content {
+      padding: 20px 0;
+    }
+
+    .review-section {
+      border: 2.5px solid #004A59;
+      padding: 15px;
+      margin-bottom: 20px;
+      border-radius: 4px;
+
+      h4 {
+        color: #004A59;
+        margin-top: 0;
+      }
+
+      p {
+        margin: 5px 0;
+      }
+
+      ul {
+        margin: 10px 0;
+        padding-left: 20px;
+      }
+    }
+
+    .terms {
+      label {
+        display: flex;
+        align-items: center;
+        font-weight: normal;
+
+        input {
+          margin-right: 10px;
+        }
+      }
+    }
+
+    .step-buttons {
+      display: flex;
+      gap: 10px;
+      justify-content: flex-end;
+      margin-top: 20px;
+    }
+
+    .btn-primary, .btn-secondary {
+      padding: 10px 20px;
+      border-radius: 8px;
+      border: 2.5px solid;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .btn-primary {
+      background-color: #004A59;
+      color: white;
+      border-color: #004A59;
+
+      &:hover:not(:disabled) {
+        background-color: darken(#004A59, 10%);
+      }
+
+      &:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+      }
+    }
+
+    .btn-secondary {
+      background-color: #FFFFFF;
+      color: #004A59;
+      border-color: #004A59;
+
+      &:hover {
+        background-color: #f5f5f5;
+      }
+    }
+
+    .error-message {
+      color: #d32f2f;
+      margin-top: 15px;
+      padding: 10px;
+      background-color: #ffebee;
+      border: 1px solid #d32f2f;
+      border-radius: 4px;
+    }
+
+    .success-message {
+      color: #388e3c;
+      margin-top: 15px;
+      padding: 10px;
+      background-color: #e8f5e9;
+      border: 1px solid #388e3c;
+      border-radius: 4px;
+    }
+
+    .info-text {
+      color: #666;
+      margin-bottom: 20px;
+      line-height: 1.6;
+    }
+  `]
+})
+export class FormM1Component implements OnInit {
+  personalParticularsForm!: FormGroup;
+  educationForm!: FormGroup;
+  experienceForm!: FormGroup;
+  gradeForm!: FormGroup;
+  sponsorsForm!: FormGroup;
+  isSubmitting = false;
+  errorMessage = '';
+  successMessage = '';
+  estimatedFee = 0;
+  selectedGradeRequirements: any = null;
+  suggestedGrade: string = '';
+  currentUserId: string | null = null;
+  
+  // File handling properties
+  uploadedFiles: {
+    nationalIdCopy?: File;
+    certificates: File[];
+    technicalReport?: File;
+  } = {
+    certificates: [],
+  };
+  uploadedFileNames: {
+    nationalIdCopy?: string;
+    certificates: string[];
+    technicalReport?: string;
+  } = {
+    certificates: [],
+  };
+
+  constructor(
+    private fb: FormBuilder,
+    private applicationService: ApplicationService,
+    private authService: AuthService,
+    private router: Router,
+    private dialog: MatDialog
+  ) {}
+
+  ngOnInit(): void {
+    this.initializeForms();
+    
+    // Subscribe to current user changes to detect when user logs in/out
+    this.authService.currentUser$.subscribe((user: any) => {
+      const newUserId = user?.id;
+      
+      // If user changed (different user or user logged out), clear form
+      if (this.currentUserId !== newUserId) {
+        this.currentUserId = newUserId;
+        
+        // Clear form controls
+        this.clearForms();
+        
+        // Clear localStorage form data when user changes
+        localStorage.removeItem('applicationFormData');
+        
+        // If a new user logged in, load their saved data (if any)
+        if (newUserId) {
+          setTimeout(() => {
+            this.loadFormData();
+          }, 100);
+        }
+      }
+    });
+    
+    // Initial load
+    this.loadFormData();
+    
+    // Auto-save form data every 5 seconds
+    setInterval(() => {
+      this.saveFormData();
+    }, 5000);
+  }
+
+  /**
+   * Save form data to localStorage
+   */
+  saveFormData(): void {
+    if (this.personalParticularsForm && this.educationForm && this.experienceForm) {
+      const formData = {
+        personalParticulars: this.personalParticularsForm.value,
+        education: this.educationForm.value,
+        experience: this.experienceForm.value,
+        grade: this.gradeForm?.value,
+        sponsors: this.sponsorsForm?.value,
+      };
+      localStorage.setItem('applicationFormData', JSON.stringify(formData));
+      console.log('Form data saved to localStorage');
+    }
+  }
+
+  /**
+   * Load form data from localStorage
+   */
+  loadFormData(): void {
+    const savedData = localStorage.getItem('applicationFormData');
+    if (savedData) {
+      try {
+        const formData = JSON.parse(savedData);
+        if (formData.personalParticulars) {
+          this.personalParticularsForm.patchValue(formData.personalParticulars);
+        }
+        if (formData.education && formData.education.education) {
+          const educationArray = this.educationForm.get('education') as FormArray;
+          formData.education.education.forEach((edu: any, index: number) => {
+            if (index > 0) {
+              educationArray.push(this.createEducationGroup());
+            }
+            educationArray.at(index).patchValue(edu);
+          });
+        }
+        if (formData.experience && formData.experience.experience) {
+          const experienceArray = this.experienceForm.get('experience') as FormArray;
+          formData.experience.experience.forEach((exp: any, index: number) => {
+            if (index > 0) {
+              experienceArray.push(this.createExperienceGroup());
+            }
+            experienceArray.at(index).patchValue(exp);
+          });
+        }
+        if (formData.grade) {
+          this.gradeForm.patchValue(formData.grade);
+          this.onGradeChange();
+        }
+        if (formData.sponsors && formData.sponsors.sponsors) {
+          const sponsorsArray = this.sponsorsForm.get('sponsors') as FormArray;
+          formData.sponsors.sponsors.forEach((sponsor: any, index: number) => {
+            if (index < sponsorsArray.length) {
+              sponsorsArray.at(index).patchValue(sponsor);
+            }
+          });
+        }
+        console.log('Form data loaded from localStorage');
+      } catch (error) {
+        console.error('Error loading form data:', error);
+      }
+    }
+  }
+
+  /**
+   * Clear saved form data
+   */
+  clearSavedFormData(): void {
+    localStorage.removeItem('applicationFormData');
+    console.log('Saved form data cleared');
+  }
+
+  /**
+   * Clear all form fields by resetting controls
+   */
+  clearForms(): void {
+    if (this.personalParticularsForm) {
+      this.personalParticularsForm.reset();
+    }
+    if (this.educationForm) {
+      this.educationForm.reset();
+      // Keep at least one education entry
+      const educationArray = this.educationForm.get('education') as FormArray;
+      if (educationArray.length === 0) {
+        educationArray.push(this.createEducationGroup());
+      } else {
+        educationArray.at(0).reset();
+      }
+    }
+    if (this.experienceForm) {
+      this.experienceForm.reset();
+      // Keep at least one experience entry
+      const experienceArray = this.experienceForm.get('experience') as FormArray;
+      if (experienceArray.length === 0) {
+        experienceArray.push(this.createExperienceGroup());
+      } else {
+        experienceArray.at(0).reset();
+      }
+    }
+    if (this.gradeForm) {
+      this.gradeForm.reset();
+      this.selectedGradeRequirements = null;
+      this.estimatedFee = 0;
+    }
+    if (this.sponsorsForm) {
+      const sponsorsArray = this.sponsorsForm.get('sponsors') as FormArray;
+      for (let i = 0; i < sponsorsArray.length; i++) {
+        sponsorsArray.at(i).reset();
+      }
+    }
+    this.uploadedFiles = { certificates: [] };
+    this.uploadedFileNames = { certificates: [] };
+    console.log('All form fields cleared');
+  }
+
+  /**
+   * Download form as PDF with all entered data
+   */
+  async downloadFormAsPDF(): Promise<void> {
+    try {
+      const doc = new jsPDF();
+      const pageWidth = doc.internal.pageSize.getWidth();
+      const pageHeight = doc.internal.pageSize.getHeight();
+      let yPosition = 20;
+      const margin = 15;
+      const lineHeight = 8;
+      const sectionGap = 10;
+
+      // Helper function to add text with word wrapping
+      const addWrappedText = (text: string, fontSize: number = 11, isBold: boolean = false) => {
+        doc.setFontSize(fontSize);
+        if (isBold) {
+          doc.setFont('helvetica', 'bold');
+        } else {
+          doc.setFont('helvetica', 'normal');
+        }
+        const splitText = doc.splitTextToSize(text, pageWidth - 2 * margin);
+        doc.text(splitText, margin, yPosition);
+        yPosition += splitText.length * lineHeight + 2;
+      };
+
+      // Helper function to check if we need a new page
+      const checkNewPage = () => {
+        if (yPosition > pageHeight - margin) {
+          doc.addPage();
+          yPosition = margin;
+        }
+      };
+
+      // Title
+      addWrappedText('ZIE MEMBERSHIP APPLICATION FORM - M1', 14, true);
+      yPosition += sectionGap;
+
+      // Personal Particulars Section
+      addWrappedText('PERSONAL PARTICULARS', 12, true);
+      const pp = this.personalParticularsForm.value;
+      addWrappedText(`First Name: ${pp.firstName}`);
+      addWrappedText(`Last Name: ${pp.lastName}`);
+      addWrappedText(`Email: ${pp.email}`);
+      addWrappedText(`Phone: ${pp.phone}`);
+      addWrappedText(`National ID: ${pp.nationalId}`);
+      addWrappedText(`Date of Birth: ${pp.dateOfBirth}`);
+      addWrappedText(`Nationality: ${pp.nationality}`);
+      if (pp.professionalNumber) {
+        addWrappedText(`Professional Number: ${pp.professionalNumber}`);
+      }
+      yPosition += sectionGap;
+      checkNewPage();
+
+      // Education Section
+      addWrappedText('EDUCATION', 12, true);
+      const educationData = this.educationForm.get('education')?.value || [];
+      educationData.forEach((edu: any, index: number) => {
+        addWrappedText(`Education ${index + 1}:`, 11, true);
+        addWrappedText(`  Institution: ${edu.institution}`);
+        addWrappedText(`  Qualification: ${edu.qualification}`);
+        addWrappedText(`  Year: ${edu.year}`);
+        if (edu.major) addWrappedText(`  Major: ${edu.major}`);
+      });
+      yPosition += sectionGap;
+      checkNewPage();
+
+      // Experience Section
+      addWrappedText('EXPERIENCE', 12, true);
+      const experienceData = this.experienceForm.get('experience')?.value || [];
+      experienceData.forEach((exp: any, index: number) => {
+        addWrappedText(`Experience ${index + 1}:`, 11, true);
+        addWrappedText(`  Company: ${exp.company}`);
+        addWrappedText(`  Position: ${exp.position}`);
+        addWrappedText(`  Start Year: ${exp.startYear}`);
+        addWrappedText(`  End Year: ${exp.endYear}`);
+        addWrappedText(`  Description: ${exp.description}`);
+      });
+      yPosition += sectionGap;
+      checkNewPage();
+
+      // Membership Grade Section
+      addWrappedText('MEMBERSHIP GRADE', 12, true);
+      const grade = this.gradeForm.value;
+      const baseFee = this.getBaseFeeForGrade(grade.chosenGrade);
+      addWrappedText(`Grade: ${grade.chosenGrade}`);
+      addWrappedText(`Specialist Division: ${grade.chosenSpecialistDivision}`);
+      addWrappedText(`Application Fee: ${baseFee} USD (≈ ${this.estimatedFee} ZWL)`);
+      yPosition += sectionGap;
+      checkNewPage();
+
+      // Sponsors Section
+      addWrappedText('SPONSORS', 12, true);
+      const sponsors = this.sponsorsForm.get('sponsors')?.value || [];
+      sponsors.forEach((sponsor: any, index: number) => {
+        addWrappedText(`Sponsor ${index + 1}:`, 11, true);
+        addWrappedText(`  Name: ${sponsor.name}`);
+        addWrappedText(`  Email: ${sponsor.email}`);
+      });
+      yPosition += sectionGap;
+      checkNewPage();
+
+      // Uploaded Files Section
+      addWrappedText('UPLOADED DOCUMENTS', 12, true);
+      if (this.uploadedFiles.nationalIdCopy) {
+        addWrappedText(`✓ National ID Copy: ${this.uploadedFiles.nationalIdCopy.name}`);
+      } else {
+        addWrappedText(`✗ National ID Copy: Not uploaded`);
+      }
+      
+      if (this.uploadedFiles.certificates && this.uploadedFiles.certificates.length > 0) {
+        addWrappedText(`✓ Certificates: ${this.uploadedFiles.certificates.length} file(s)`);
+        this.uploadedFiles.certificates.forEach((cert, index) => {
+          addWrappedText(`  ${index + 1}. ${cert.name}`);
+        });
+      } else {
+        addWrappedText(`✗ Certificates: Not uploaded`);
+      }
+
+      if (this.uploadedFiles.technicalReport) {
+        addWrappedText(`✓ Technical Report: ${this.uploadedFiles.technicalReport.name}`);
+      } else {
+        addWrappedText(`✗ Technical Report: Not uploaded`);
+      }
+
+      // Footer
+      doc.setFontSize(9);
+      doc.setFont('helvetica', 'italic');
+      doc.text(
+        `Generated on: ${new Date().toLocaleString()}`,
+        margin,
+        pageHeight - 10
+      );
+
+      // Save the PDF
+      const fileName = `ZIE_Application_${pp.firstName}_${pp.lastName}_${new Date().getTime()}.pdf`;
+      doc.save(fileName);
+      console.log('PDF downloaded successfully:', fileName);
+    } catch (error) {
+      console.error('Error generating PDF:', error);
+      alert('Failed to generate PDF. Please try again.');
+    }
+  }
+
+  initializeForms(): void {
+    this.personalParticularsForm = this.fb.group({
+      firstName: ['', Validators.required],
+      lastName: ['', Validators.required],
+      email: ['', [Validators.required, Validators.email]],
+      phone: ['', [Validators.required, CustomValidators.phoneNumber]],
+      nationalId: ['', [Validators.required, CustomValidators.nationalId]],
+      dateOfBirth: ['', Validators.required],
+      nationality: ['', Validators.required],
+      professionalNumber: [''],
+    });
+
+    this.educationForm = this.fb.group({
+      education: this.fb.array([this.createEducationGroup()]),
+    });
+
+    this.experienceForm = this.fb.group({
+      experience: this.fb.array([this.createExperienceGroup()]),
+    });
+
+    this.gradeForm = this.fb.group({
+      chosenGrade: ['', Validators.required],
+      chosenSpecialistDivision: ['', Validators.required],
+      agreeTerms: [false, Validators.requiredTrue],
+    });
+
+    this.sponsorsForm = this.fb.group({
+      sponsors: this.fb.array([this.createSponsorGroup(), this.createSponsorGroup(), this.createSponsorGroup()]),
+    });
+  }
+
+  createEducationGroup(): FormGroup {
+    return this.fb.group({
+      institution: ['', Validators.required],
+      qualification: ['', Validators.required],
+      year: ['', Validators.required],
+      major: [''],
+    });
+  }
+
+  createExperienceGroup(): FormGroup {
+    return this.fb.group({
+      company: ['', Validators.required],
+      position: ['', Validators.required],
+      startYear: ['', Validators.required],
+      endYear: ['', Validators.required],
+      description: ['', Validators.required],
+    });
+  }
+
+  createSponsorGroup(): FormGroup {
+    return this.fb.group({
+      name: ['', Validators.required],
+      email: ['', [Validators.required, Validators.email]],
+    });
+  }
+
+  get educationArray(): FormArray {
+    return this.educationForm.get('education') as FormArray;
+  }
+
+  get experienceArray(): FormArray {
+    return this.experienceForm.get('experience') as FormArray;
+  }
+
+  get sponsorsArray(): FormArray {
+    return this.sponsorsForm.get('sponsors') as FormArray;
+  }
+
+  addEducation(): void {
+    this.educationArray.push(this.createEducationGroup());
+  }
+
+  removeEducation(index: number): void {
+    this.educationArray.removeAt(index);
+  }
+
+  addExperience(): void {
+    this.experienceArray.push(this.createExperienceGroup());
+  }
+
+  removeExperience(index: number): void {
+    this.experienceArray.removeAt(index);
+  }
+
+  addSponsor(): void {
+    if (this.sponsorsArray.length < 3) {
+      this.sponsorsArray.push(this.createSponsorGroup());
+    }
+  }
+
+  removeSponsor(index: number): void {
+    this.sponsorsArray.removeAt(index);
+  }
+
+  onGradeChange(): void {
+    const grade = this.gradeForm.get('chosenGrade')?.value;
+    const baseFeeUSD = this.getFeByGrade(grade);
+    // Calculate ZWL equivalent using the same exchange rate as backend (0.015)
+    const exchangeRate = 0.015;
+    this.estimatedFee = Math.round(baseFeeUSD / exchangeRate);
+    this.selectedGradeRequirements = this.getGradeRequirements(grade);
+  }
+
+  /**
+   * Calculate auto-grade based on education level and years of experience
+   * This is called when the user navigates to the Membership Grade step
+   */
+  calculateAutoGrade(): void {
+    const educationArray = this.educationForm.get('education') as FormArray;
+    const experienceArray = this.experienceForm.get('experience') as FormArray;
+
+    if (educationArray.length === 0 || experienceArray.length === 0) {
+      return;
+    }
+
+    // Get highest education level
+    const qualifications = educationArray.controls.map(edu => edu.get('qualification')?.value || '');
+    const highestQualification = this.getHighestEducationLevel(qualifications);
+
+    // Calculate years of experience
+    const yearsOfExperience = this.calculateYearsOfExperience();
+
+    // Determine grade based on education and experience (ZIE/ECZ guidelines)
+    let grade = 'Student';
+
+    if (highestQualification.includes('Honours') && yearsOfExperience >= 3) {
+      grade = 'Member';
+    } else if (highestQualification.includes('Diploma') && yearsOfExperience >= 3) {
+      grade = 'Technician';
+    } else if (highestQualification.includes('Degree') && yearsOfExperience >= 5) {
+      grade = 'Technologist';
+    } else if (yearsOfExperience >= 10) {
+      grade = 'Fellow';
+    } else if (yearsOfExperience >= 2) {
+      grade = 'Graduate';
+    } else if (highestQualification.includes('Degree') || highestQualification.includes('Diploma')) {
+      grade = 'Graduate';
+    }
+
+    // Store suggested grade and auto-select if not already set
+    this.suggestedGrade = grade;
+    
+    if (!this.gradeForm.get('chosenGrade')?.value) {
+      this.gradeForm.patchValue({ chosenGrade: grade });
+      this.onGradeChange();
+    }
+
+    console.log(`Auto-calculated grade: ${grade} (Education: ${highestQualification}, Experience: ${yearsOfExperience} years)`);
+  }
+
+  /**
+   * Get the highest education level from qualifications
+   */
+  private getHighestEducationLevel(qualifications: string[]): string {
+    const levels = {
+      'Honours': 4,
+      'Degree': 3,
+      'Diploma': 2,
+      'Certificate': 1,
+    };
+
+    let highest = 'Certificate';
+    let highestScore = 0;
+
+    qualifications.forEach(qual => {
+      Object.entries(levels).forEach(([level, score]) => {
+        if (qual.toLowerCase().includes(level.toLowerCase()) && score > highestScore) {
+          highest = level;
+          highestScore = score;
+        }
+      });
+    });
+
+    return highest;
+  }
+
+  /**
+   * Calculate total years of experience
+   */
+  private calculateYearsOfExperience(): number {
+    const experienceArray = this.experienceForm.get('experience') as FormArray;
+    let totalYears = 0;
+
+    experienceArray.controls.forEach(exp => {
+      const startYear = parseInt(exp.get('startYear')?.value || '0', 10);
+      const endYearStr = exp.get('endYear')?.value || new Date().getFullYear().toString();
+      const endYear = endYearStr.toLowerCase() === 'present' ? new Date().getFullYear() : parseInt(endYearStr, 10);
+
+      if (startYear > 0 && endYear >= startYear) {
+        totalYears += endYear - startYear;
+      }
+    });
+
+    return totalYears;
+  }
+
+  getFeByGrade(grade: string): number {
+    const fees: { [key: string]: number } = {
+      'Student': 45,
+      'Graduate': 50,
+      'Technician': 45,
+      'Technologist': 50,
+      'Member': 60,
+      'Fellow': 60,
+    };
+    return fees[grade] || 45;
+  }
+
+  getGradeRequirements(grade: string): any {
+    const requirements: { [key: string]: any } = {
+      'Student': { minYearsExperience: 0, requiresDiploma: false, requiresTechnicalReport: false, baseFee: 45 },
+      'Graduate': { minYearsExperience: 0, requiresDiploma: false, requiresTechnicalReport: false, baseFee: 50 },
+      'Technician': { minYearsExperience: 3, requiresDiploma: true, requiresTechnicalReport: false, baseFee: 45 },
+      'Technologist': { minYearsExperience: 3, requiresDiploma: true, requiresTechnicalReport: false, baseFee: 50 },
+      'Member': { minYearsExperience: 5, requiresDiploma: false, requiresTechnicalReport: true, baseFee: 60 },
+      'Fellow': { minYearsExperience: 10, requiresDiploma: false, requiresTechnicalReport: true, baseFee: 60 },
+    };
+    return requirements[grade];
+  }
+
+  /**
+   * Get the base fee (in USD) for a given grade
+   */
+  getBaseFeeForGrade(grade: string): number {
+    return this.getFeByGrade(grade);
+  }
+
+  /**
+   * Calculate ZWL equivalent of USD amount using the default exchange rate
+   */
+  calculateZWLAmount(usdAmount: number): string {
+    const exchangeRate = 0.015; // 1 USD = ~66.67 ZWL (1/0.015)
+    const zwlAmount = Math.round(usdAmount / exchangeRate);
+    return zwlAmount.toLocaleString();
+  }
+
+  onFileSelected(event: any, fieldName: string): void {
+    const files = event.target.files;
+    
+    if (!files || files.length === 0) {
+      return;
+    }
+
+    // Validate PDF files
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      
+      // Check file type
+      if (file.type !== 'application/pdf') {
+        this.errorMessage = `${file.name} is not a PDF file. Please upload PDF files only.`;
+        return;
+      }
+      
+      // Check file size (5MB limit)
+      if (file.size > 5 * 1024 * 1024) {
+        this.errorMessage = `${file.name} is larger than 5MB. Please upload smaller files.`;
+        return;
+      }
+    }
+
+    // Store files based on field name
+    if (fieldName === 'nationalIdCopy') {
+      this.uploadedFiles.nationalIdCopy = files[0];
+      this.uploadedFileNames.nationalIdCopy = files[0].name;
+    } else if (fieldName === 'certificates') {
+      this.uploadedFiles.certificates = Array.from(files);
+      this.uploadedFileNames.certificates = Array.from(files).map(f => (f as File).name);
+    } else if (fieldName === 'technicalReport') {
+      this.uploadedFiles.technicalReport = files[0];
+      this.uploadedFileNames.technicalReport = files[0].name;
+    }
+
+    this.errorMessage = '';
+  }
+
+  /**
+   * Trigger the hidden file input when clicking the upload zone
+   */
+  triggerFileInput(fieldName: string): void {
+    let elementId = '';
+    if (fieldName === 'nationalIdCopy') {
+      elementId = 'nationalIdCopyInput';
+    } else if (fieldName === 'certificates') {
+      elementId = 'certificatesInput';
+    } else if (fieldName === 'technicalReport') {
+      elementId = 'technicalReportInput';
+    }
+    
+    if (elementId) {
+      const inputElement = document.getElementById(elementId) as HTMLInputElement;
+      if (inputElement) {
+        inputElement.click();
+      }
+    }
+  }
+
+  /**
+   * Handle drag over event for file upload
+   */
+  onDragOver(event: DragEvent): void {
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  /**
+   * Handle drop event for file upload
+   */
+  onDrop(event: DragEvent, fieldName: string): void {
+    event.preventDefault();
+    event.stopPropagation();
+
+    const files = event.dataTransfer?.files;
+    if (files && files.length > 0) {
+      // Create a synthetic event to reuse onFileSelected logic
+      const mockEvent = {
+        target: {
+          files: files,
+        },
+      };
+      this.onFileSelected(mockEvent, fieldName);
+    }
+  }
+
+  submitApplication(): void {
+    if (!this.personalParticularsForm.valid || !this.gradeForm.valid || !this.sponsorsForm.valid) {
+      this.errorMessage = 'Please complete all required fields.';
+      return;
+    }
+
+    // Validate that required files are uploaded
+    if (!this.uploadedFiles.nationalIdCopy) {
+      this.errorMessage = 'National ID Copy (PDF) is required. Please upload it before submitting.';
+      return;
+    }
+
+    if (!this.uploadedFiles.certificates || this.uploadedFiles.certificates.length === 0) {
+      this.errorMessage = 'At least one Certificate (PDF) is required. Please upload it before submitting.';
+      return;
+    }
+
+    if (this.selectedGradeRequirements?.requiresTechnicalReport && !this.uploadedFiles.technicalReport) {
+      this.errorMessage = 'Technical Project Report (PDF) is required for your grade selection. Please upload it before submitting.';
+      return;
+    }
+
+    this.isSubmitting = true;
+    this.errorMessage = '';
+
+    const applicationData = {
+      personalParticulars: this.personalParticularsForm.value,
+      education: this.educationForm.get('education')?.value,
+      experience: this.experienceForm.get('experience')?.value,
+      chosenGrade: this.gradeForm.get('chosenGrade')?.value,
+      chosenSpecialistDivision: this.gradeForm.get('chosenSpecialistDivision')?.value,
+      sponsors: this.sponsorsForm.get('sponsors')?.value,
+    };
+
+    console.log('=== Submitting Application ===');
+    console.log('Application Data:', applicationData);
+    console.log('Files:', {
+      nationalIdCopy: this.uploadedFiles.nationalIdCopy?.name,
+      certificates: this.uploadedFiles.certificates?.map(c => c.name),
+      technicalReport: this.uploadedFiles.technicalReport?.name
+    });
+
+    // Create FormData for file upload
+    const formData = new FormData();
+    
+    // Add individual form fields to FormData (multer processes files, fields are passed separately)
+    formData.append('personalParticulars', JSON.stringify(applicationData.personalParticulars));
+    formData.append('education', JSON.stringify(applicationData.education));
+    formData.append('experience', JSON.stringify(applicationData.experience));
+    formData.append('chosenGrade', applicationData.chosenGrade);
+    formData.append('chosenSpecialistDivision', applicationData.chosenSpecialistDivision);
+    formData.append('sponsors', JSON.stringify(applicationData.sponsors));
+    
+    // Add files
+    if (this.uploadedFiles.nationalIdCopy) {
+      formData.append('nationalIdCopy', this.uploadedFiles.nationalIdCopy);
+    }
+    
+    if (this.uploadedFiles.certificates && this.uploadedFiles.certificates.length > 0) {
+      this.uploadedFiles.certificates.forEach(cert => {
+        formData.append('certificateFiles', cert);
+      });
+    }
+    
+    if (this.uploadedFiles.technicalReport) {
+      formData.append('technicalReport', this.uploadedFiles.technicalReport);
+    }
+
+    this.applicationService.submitApplicationWithFiles(formData).subscribe({
+      next: (response) => {
+        this.isSubmitting = false;
+        this.successMessage =
+          'Application submitted successfully! Redirecting to payment page...';
+        
+        // Clear saved form data on successful submission
+        this.clearSavedFormData();
+        
+        // Show dialog with email status
+        this.dialog.open(SubmissionSuccessDialog, {
+          width: '400px',
+          disableClose: false,
+          data: { 
+            applicationId: response.application?.id || response._id || response.id,
+            emailStatus: response.emailStatus
+          },
+          position: { top: '50%', left: '50%' },
+          panelClass: 'submission-dialog-panel'
+        });
+        
+        // Log email status for debugging
+        console.log('📧 Email Send Status:', response.emailStatus);
+        
+        // Redirect to payment page instead of dashboard
+        setTimeout(() => {
+          this.router.navigate(['/payment']);
+        }, 3000);
+      },
+      error: (error) => {
+        this.isSubmitting = false;
+        // Extract error message with fallback
+        let errorMsg = 'Failed to submit application. Please try again.';
+        
+        if (error?.error?.message) {
+          errorMsg = error.error.message;
+        } else if (error?.error?.error) {
+          errorMsg = error.error.error;
+        } else if (error?.message) {
+          errorMsg = error.message;
+        }
+        
+        console.error('=== Submission error details ===');
+        console.error('Full error:', error);
+        console.error('Error.error:', error?.error);
+        console.error('Error.error stringified:', JSON.stringify(error?.error, null, 2));
+        console.error('Error message extracted:', errorMsg);
+        this.errorMessage = errorMsg;
+      },
+    });
+  }
+}
+
+// Success Dialog Component
+import { Inject } from '@angular/core';
+import { MAT_DIALOG_DATA } from '@angular/material/dialog';
+
+@Component({
+  selector: 'app-submission-success-dialog',
+  standalone: true,
+  imports: [CommonModule],
+  template: `
+    <div class="dialog-content">
+      <div class="success-icon">✓</div>
+      <h2>Application Submitted Successfully!</h2>
+      <p class="message">
+        Your application has been submitted and is now under review.
+      </p>
+      <p class="submessage">
+        You will receive confirmation emails at your registered email address.
+      </p>
+      <p class="info-text">
+        <strong>Application ID:</strong> {{ data?.applicationId }}
+      </p>
+      <p class="next-steps">
+        Sponsor appraisal emails sent: <strong *ngIf="data?.emailStatus?.totalSent">{{ data?.emailStatus?.totalSent }}/3 ✓</strong>
+        <span *ngIf="data?.emailStatus?.totalFailed > 0" style="color: #ff6b6b;"> ({{ data?.emailStatus?.totalFailed }} failed)</span>
+      </p>
+      <p class="next-steps">
+        Your sponsors will also receive appraisal requests via email.
+      </p>
+      <button mat-button (click)="onClose()" class="close-btn">Close</button>
+    </div>
+  `,
+  styles: [`
+    .dialog-content {
+      text-align: center;
+      padding: 20px;
+    }
+
+    .success-icon {
+      font-size: 48px;
+      color: #4caf50;
+      margin-bottom: 20px;
+      font-weight: bold;
+    }
+
+    h2 {
+      color: #004A59;
+      margin-bottom: 15px;
+      font-size: 22px;
+    }
+
+    .message {
+      color: #333;
+      font-size: 16px;
+      margin: 10px 0;
+      line-height: 1.5;
+    }
+
+    .submessage {
+      color: #666;
+      font-size: 14px;
+      margin: 10px 0;
+    }
+
+    .info-text {
+      background-color: #f5f5f5;
+      padding: 10px;
+      border-radius: 4px;
+      font-size: 13px;
+      color: #004A59;
+      margin: 15px 0;
+      word-break: break-all;
+    }
+
+    .next-steps {
+      color: #666;
+      font-size: 13px;
+      margin: 10px 0;
+      font-style: italic;
+    }
+
+    .close-btn {
+      background-color: #004A59;
+      color: white;
+      padding: 10px 30px;
+      margin-top: 20px;
+      border-radius: 4px;
+      font-weight: 600;
+    }
+
+    .close-btn:hover {
+      background-color: darken(#004A59, 10%);
+    }
+  `]
+})
+export class SubmissionSuccessDialog {
+  constructor(@Inject(MAT_DIALOG_DATA) public data: any) {}
+
+  onClose(): void {
+    window.location.href = '/dashboard';
+  }
+}
